@@ -24,6 +24,10 @@ svg{display:block}
 <div class="card"><h2>Activity</h2><div class="row">
 <svg id="ring" viewBox="0 0 100 100" width="110" height="110"></svg>
 <div><div class="big" id="steps">0 <small>steps</small></div><div class="muted">Goal 10,000</div></div></div></div>
+<div class="card"><h2>Today</h2><div class="row" style="justify-content:space-between">
+<div><div class="big" id="cal">--</div><div class="muted">kcal</div></div>
+<div><div class="big" id="dist">--</div><div class="muted">km</div></div>
+<div><div class="big" id="fl">--</div><div class="muted">floors</div></div></div></div>
 <div class="card"><h2>Heart Rate</h2><div class="big" id="hr">-- <small>BPM</small></div>
 <div id="rng" class="muted">No readings today</div>
 <svg id="chart" viewBox="0 0 300 80" width="100%"></svg></div>
@@ -32,19 +36,27 @@ svg{display:block}
 <script>
 const sb=supabase.createClient("https://jmtkerwulqdaxeatkcje.supabase.co","sb_publishable_ukxOq7Wdu7DwNi1-D_-1qw_PIT_ahF8");
 const $=i=>document.getElementById(i);
-async function load(){
+async function q(m,col,asc){
   const d=new Date();d.setHours(0,0,0,0);
-  const {data,error}=await sb.from("readings").select("metric,value,ts").gte("ts",d.toISOString()).order("ts").limit(5000);
-  if(error){$("msg").textContent=error.message;return}
-  const st=data.filter(r=>r.metric=="steps").map(r=>r.value),hr=data.filter(r=>r.metric=="heart_rate").map(r=>r.value);
-  const steps=st.length?Math.round(Math.max(...st)-Math.min(...st)):0;
+  const {data,error}=await sb.from("readings").select("value").eq("metric",m).gte("ts",d.toISOString()).order(col,{ascending:asc}).limit(1000);
+  if(error){$("msg").textContent=error.message;return[]}return data}
+async function load(){
+  const hr=(await q("heart_rate","ts",false)).reverse().map(r=>r.value);
+  const top=async m=>{const r=await q(m,"value",false);return r.length?r[0].value:null};
+  const [sd,cal,dist,fl]=await Promise.all(["steps_day","calories_day","distance_day","floors_day"].map(top));
+  let steps=sd;
+  if(steps===null){const hi=await top("steps"),lo=(await q("steps","value",true))[0];steps=hi===null?0:hi-(lo?lo.value:hi)}
+  steps=Math.round(steps);
   $("steps").innerHTML=steps.toLocaleString()+" <small>steps</small>";
+  $("cal").textContent=cal===null?"--":Math.round(cal).toLocaleString();
+  $("dist").textContent=dist===null?"--":(dist/1000).toFixed(2);
+  $("fl").textContent=fl===null?"--":Math.round(fl);
   const p=Math.min(steps/10000,1),c=2*Math.PI*38;
   $("ring").innerHTML=`<circle cx="50" cy="50" r="38" fill="none" stroke="#fa114f33" stroke-width="14"/><circle cx="50" cy="50" r="38" fill="none" stroke="#fa114f" stroke-width="14" stroke-linecap="round" stroke-dasharray="${c*p} ${c}" transform="rotate(-90 50 50)"/>`;
   if(hr.length){
     const lo=Math.min(...hr),hi=Math.max(...hr);
     $("hr").innerHTML=Math.round(hr[hr.length-1])+" <small>BPM</small>";
-    $("rng").textContent=`Range ${Math.round(lo)}–${Math.round(hi)} BPM today`;
+    $("rng").textContent=`Range ${Math.round(lo)}–${Math.round(hi)} BPM (latest readings)`;
     const pts=hr.map((x,i)=>`${i*300/Math.max(hr.length-1,1)},${75-(x-lo)/Math.max(hi-lo,1)*70}`).join(" ");
     $("chart").innerHTML=`<polyline points="${pts}" fill="none" stroke="#fa114f" stroke-width="2"/>`;
   }
