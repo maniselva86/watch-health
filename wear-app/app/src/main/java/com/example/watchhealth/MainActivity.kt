@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.TextView
 import androidx.health.services.client.HealthServices
-import androidx.health.services.client.PassiveListenerConfig
+import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.DataType
 
 class MainActivity : Activity() {
