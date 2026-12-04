@@ -1,26 +1,38 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Health Summary</title>
 <style>
-:root{--bg:#000;--card:#1c1c1e;--t:#fff;--m:#8e8e93;--red:#fa114f}
-@media(prefers-color-scheme:light){:root{--bg:#f2f2f7;--card:#fff;--t:#000;--m:#6c6c70}}
+:root{--bg:#f2f2f7;--card:#fff;--t:#000;--m:#6c6c70;--red:#fa114f;--seg:#e3e3e8;--grid:#d1d1d6}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--t:#fff;--m:#8e8e93;--seg:#2c2c2e;--grid:#3a3a3c}}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:560px;padding:16px;background:var(--bg);color:var(--t);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-h1{font-size:34px;margin:8px 0 16px}
+h1{font-size:34px;margin:8px 0 12px}
 .card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px}
-.card h2{font-size:15px;margin:0 0 8px;color:var(--red)}
+.card h2{font-size:15px;margin:0 0 6px;color:var(--red)}
 .big{font-size:34px;font-weight:700}.big small{font-size:15px;color:var(--m);font-weight:500}
-.row{display:flex;gap:16px;align-items:center}.muted{color:var(--m)}
-input,button{width:100%;padding:12px;border-radius:10px;border:0;margin:4px 0;font-size:16px}
-button{background:var(--red);color:#fff;font-weight:600}
-svg{display:block}
+.row{display:flex;gap:16px;align-items:center}.muted{color:var(--m);font-size:14px}
+input{width:100%;padding:12px;border-radius:10px;border:0;margin:4px 0;font-size:16px;background:var(--seg);color:var(--t)}
+button.pri{width:100%;padding:12px;border:0;border-radius:10px;margin:4px 0;font-size:16px;background:var(--red);color:#fff;font-weight:600}
+.seg{display:flex;background:var(--seg);border-radius:10px;padding:2px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;color:var(--t);padding:8px 0;border-radius:8px;font-size:14px;font-weight:600}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px #0003}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.nav button{border:0;background:var(--card);color:var(--red);width:40px;height:36px;border-radius:10px;font-size:22px}
+.nav button:disabled{opacity:.3}
+.nav div{font-weight:600}
+.cust{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.cust label{flex:1;font-size:13px;color:var(--m)}
+.cust button{flex:0 0 100%}
+svg{display:block}.tip{min-height:20px;margin-top:6px}
+.up{color:#34c759}.dn{color:#ff9500}
 </style></head><body>
 <h1>Summary</h1>
 <div id="login" class="card"><h2>Sign in</h2>
 <input id="em" placeholder="Email" type="email"><input id="pw" placeholder="Password" type="password">
-<button id="go">Sign in</button><p id="msg" class="muted"></p></div>
+<button class="pri" id="go">Sign in</button><p id="msg" class="muted"></p></div>
 <div id="app" hidden>
+<div class="seg" id="seg"><button data-m="today" class="on">Today</button><button data-m="week">Week</button><button data-m="month">Month</button><button data-m="custom">Custom</button></div>
+<div id="today">
 <div class="card"><h2>Activity</h2><div class="row">
 <svg id="ring" viewBox="0 0 100 100" width="110" height="110"></svg>
 <div><div class="big" id="steps">0 <small>steps</small></div><div class="muted">Goal 10,000</div></div></div></div>
@@ -31,17 +43,40 @@ svg{display:block}
 <div class="card"><h2>Heart Rate</h2><div class="big" id="hr">-- <small>BPM</small></div>
 <div id="rng" class="muted">No readings today</div>
 <svg id="chart" viewBox="0 0 300 80" width="100%"></svg></div>
-<button id="out">Sign out</button></div>
+</div>
+<div id="trends" hidden>
+<div class="nav"><button id="prev">&#8249;</button><div id="range"></div><button id="next">&#8250;</button></div>
+<div id="custom" class="card cust" hidden>
+<label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label>
+<button class="pri" id="apply">Show trend</button></div>
+<div id="cards"></div>
+</div>
+<p id="err" class="muted"></p>
+<button class="pri" id="out">Sign out</button></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 const sb=supabase.createClient("https://jmtkerwulqdaxeatkcje.supabase.co","sb_publishable_ukxOq7Wdu7DwNi1-D_-1qw_PIT_ahF8");
 const $=i=>document.getElementById(i);
+const GOAL=10000;
+const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const today0=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const fmtD=(d,o)=>d.toLocaleDateString(undefined,o);
+const MET=[
+ {k:"steps",t:"Steps",u:"steps",f:v=>Math.round(v).toLocaleString(),goal:GOAL,total:1},
+ {k:"calories",t:"Calories",u:"kcal",f:v=>Math.round(v).toLocaleString(),total:1},
+ {k:"distance_km",t:"Distance",u:"km",f:v=>v.toFixed(2),total:1},
+ {k:"hr_avg",t:"Heart Rate",u:"BPM",f:v=>Math.round(v).toLocaleString(),hr:1}
+];
+let mode="today",anchor=today0(),cs=null,ce=null,rows={};
+
+/* ---------- Today ---------- */
 async function q(m,col,asc){
-  const d=new Date();d.setHours(0,0,0,0);
+  const d=today0();
   const {data,error}=await sb.from("readings").select("value").eq("metric",m).gte("ts",d.toISOString()).order(col,{ascending:asc}).limit(1000);
-  if(error){$("msg").textContent=error.message;return[]}return data}
-async function load(){
-  const hr=(await q("heart_rate","ts",false)).reverse().map(r=>r.value);
+  if(error){$("err").textContent=error.message;return[]}return data}
+async function loadToday(){
+  const hr=(await q("heart_rate","ts",false)).reverse().map(r=>r.value).filter(v=>v>=30&&v<=220);
   const top=async m=>{const r=await q(m,"value",false);return r.length?r[0].value:null};
   const [sd,cal,dist,fl]=await Promise.all(["steps_day","calories_day","distance_day","floors_day"].map(top));
   let steps=sd;
@@ -51,19 +86,107 @@ async function load(){
   $("cal").textContent=cal===null?"--":Math.round(cal).toLocaleString();
   $("dist").textContent=dist===null?"--":(dist/1000).toFixed(2);
   $("fl").textContent=fl===null?"--":Math.round(fl);
-  const p=Math.min(steps/10000,1),c=2*Math.PI*38;
+  const p=Math.min(steps/GOAL,1),c=2*Math.PI*38;
   $("ring").innerHTML=`<circle cx="50" cy="50" r="38" fill="none" stroke="#fa114f33" stroke-width="14"/><circle cx="50" cy="50" r="38" fill="none" stroke="#fa114f" stroke-width="14" stroke-linecap="round" stroke-dasharray="${c*p} ${c}" transform="rotate(-90 50 50)"/>`;
   if(hr.length){
     const lo=Math.min(...hr),hi=Math.max(...hr);
     $("hr").innerHTML=Math.round(hr[hr.length-1])+" <small>BPM</small>";
-    $("rng").textContent=`Range ${Math.round(lo)}–${Math.round(hi)} BPM (latest readings)`;
+    $("rng").textContent=`Range ${Math.round(lo)}\u2013${Math.round(hi)} BPM (latest readings)`;
     const pts=hr.map((x,i)=>`${i*300/Math.max(hr.length-1,1)},${75-(x-lo)/Math.max(hi-lo,1)*70}`).join(" ");
     $("chart").innerHTML=`<polyline points="${pts}" fill="none" stroke="#fa114f" stroke-width="2"/>`;
   }
 }
-function show(s){$("login").hidden=!!s;$("app").hidden=!s;if(s)load()}
+
+/* ---------- Trends ---------- */
+function range(){
+  const t=today0();
+  if(mode==="week"){const e=anchor>t?t:anchor;return{s:addDays(e,-6),e}}
+  if(mode==="month")return{s:new Date(anchor.getFullYear(),anchor.getMonth(),1),e:new Date(anchor.getFullYear(),anchor.getMonth()+1,0)};
+  return{s:cs,e:ce}
+}
+async function summary(s,e){
+  const {data,error}=await sb.rpc("daily_summary",{start_date:ymd(s),end_date:ymd(e)});
+  if(error){$("err").textContent=error.message;return{}}
+  const m={};data.forEach(r=>m[r.day]=r);return m}
+const avgOf=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+function chart(m,days,vals,r){
+  const W=300,H=130,B=18,n=days.length,bw=W/n,ph=H-B-4;
+  let s="";
+  const lbl=(d,i)=>mode==="week"?fmtD(d,{weekday:"narrow"}):(i%Math.ceil(n/6)===0?d.getDate():"");
+  if(m.hr){
+    const lo=Math.min(...r.map(x=>x?x.hr_min:1e9).filter(v=>v<1e9),1e9),hi=Math.max(...r.map(x=>x?x.hr_max:0),0);
+    const L=Math.floor((lo<1e9?lo:50)-5),Hh=Math.ceil((hi||100)+5),y=v=>4+ph-(v-L)/(Hh-L)*ph;
+    r.forEach((x,i)=>{if(!x||x.hr_min==null)return;
+      const w=Math.min(bw*.5,10),cx=i*bw+bw/2;
+      s+=`<rect data-k="${m.k}" data-i="${i}" x="${cx-w/2}" y="${y(x.hr_max)}" width="${w}" height="${Math.max(y(x.hr_min)-y(x.hr_max),2)}" rx="${w/2}" fill="var(--red)" opacity=".35"/>`;
+      s+=`<circle data-k="${m.k}" data-i="${i}" cx="${cx}" cy="${y(x.hr_avg)}" r="${Math.min(w/2,3.5)}" fill="var(--red)"/>`});
+    s+=`<text x="0" y="10" font-size="8" fill="var(--m)">${Hh}</text><text x="0" y="${ph+2}" font-size="8" fill="var(--m)">${L}</text>`;
+  }else{
+    const mx=Math.max(...vals.filter(v=>v!=null),m.goal||0,1)*1.08,y=v=>4+ph-v/mx*ph;
+    s+=`<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--grid)" stroke-width=".8"/>`;
+    if(m.goal)s+=`<line x1="0" x2="${W}" y1="${y(m.goal)}" y2="${y(m.goal)}" stroke="var(--m)" stroke-width=".6" stroke-dasharray="3 3"/><text x="${W}" y="${y(m.goal)-2}" font-size="7" text-anchor="end" fill="var(--m)">Goal</text>`;
+    vals.forEach((v,i)=>{if(v==null)return;const h=Math.max(v/mx*ph,1.5);
+      s+=`<rect data-k="${m.k}" data-i="${i}" x="${i*bw+bw*.15}" y="${4+ph-h}" width="${bw*.7}" height="${h}" rx="${Math.min(bw*.35,3)}" fill="var(--red)"/>`});
+  }
+  days.forEach((d,i)=>{const t=lbl(d,i);if(t!=="")s+=`<text x="${i*bw+bw/2}" y="${H-4}" font-size="9" text-anchor="middle" fill="var(--m)">${t}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${s}</svg>`;
+}
+function card(m,days,cur,prev){
+  const r=days.map(d=>cur[ymd(d)]||null);
+  const vals=r.map(x=>x&&x[m.k]!=null?x[m.k]:null),have=vals.filter(v=>v!=null);
+  const avg=avgOf(have),pavg=avgOf(Object.values(prev).map(x=>x[m.k]).filter(v=>v!=null));
+  let h=`<div class="card"><h2>${m.t}</h2><div class="muted">${m.hr?"Average":"Daily average"}</div>`;
+  if(avg===null)return h+`<div class="muted" style="padding:12px 0">No data in this range</div></div>`;
+  h+=`<div class="big">${m.f(avg)} <small>${m.u}</small></div>`;
+  if(pavg){const dl=(avg-pavg)/pavg*100;h+=`<div class="muted ${dl>=0?"up":"dn"}">${dl>=0?"\u25B2":"\u25BC"} ${Math.abs(dl).toFixed(0)}% vs previous ${days.length} days</div>`}
+  if(m.total)h+=`<div class="muted">Total ${m.f(have.reduce((a,b)=>a+b,0))} ${m.u} \u00B7 ${have.length} day${have.length>1?"s":""} with data</div>`;
+  h+=`<div style="margin-top:8px">${chart(m,days,vals,r)}</div><div class="muted tip" id="tip-${m.k}">Tap a bar for details</div></div>`;
+  return h;
+}
+async function trends(){
+  $("err").textContent="";
+  const {s,e}=range();if(!s||!e)return;
+  const days=[];for(let d=new Date(s);d<=e;d=addDays(d,1))days.push(new Date(d));
+  const n=days.length;
+  $("range").textContent=mode==="month"?fmtD(s,{month:"long",year:"numeric"}):`${fmtD(s,{month:"short",day:"numeric"})} \u2013 ${fmtD(e,{month:"short",day:"numeric",year:"numeric"})}`;
+  const t=today0();
+  $("next").disabled=mode==="week"?anchor>=t:mode==="month"?(anchor.getFullYear()*12+anchor.getMonth()>=t.getFullYear()*12+t.getMonth()):true;
+  $("prev").disabled=mode==="custom";$("next").hidden=$("prev").hidden=mode==="custom";
+  const [cur,prev]=await Promise.all([summary(s,e),summary(addDays(s,-n),addDays(s,-1))]);
+  rows={days,cur};
+  $("cards").innerHTML=MET.map(m=>card(m,days,cur,prev)).join("");
+}
+$("cards").addEventListener("click",ev=>{
+  const k=ev.target.dataset&&ev.target.dataset.k;if(!k)return;
+  const d=rows.days[+ev.target.dataset.i],x=rows.cur[ymd(d)],m=MET.find(z=>z.k===k),tip=$("tip-"+k);
+  if(!x||!tip)return;
+  tip.textContent=fmtD(d,{weekday:"short",month:"short",day:"numeric"})+": "+(m.hr?`avg ${Math.round(x.hr_avg)}, range ${Math.round(x.hr_min)}\u2013${Math.round(x.hr_max)} BPM`:`${m.f(x[k])} ${m.u}`);
+});
+
+/* ---------- Controls ---------- */
+function refresh(){
+  $("today").hidden=mode!=="today";$("trends").hidden=mode==="today";$("custom").hidden=mode!=="custom";
+  document.querySelectorAll("#seg button").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
+  $("err").textContent="";
+  if(mode==="today")loadToday();else trends();
+}
+document.querySelectorAll("#seg button").forEach(b=>b.onclick=()=>{
+  mode=b.dataset.m;anchor=today0();
+  if(mode==="custom"&&!cs){ce=today0();cs=addDays(ce,-29);$("from").value=ymd(cs);$("to").value=ymd(ce)}
+  refresh();
+});
+$("prev").onclick=()=>{anchor=mode==="week"?addDays(anchor,-7):new Date(anchor.getFullYear(),anchor.getMonth()-1,1);trends()};
+$("next").onclick=()=>{anchor=mode==="week"?addDays(anchor,7):new Date(anchor.getFullYear(),anchor.getMonth()+1,1);trends()};
+$("apply").onclick=()=>{
+  const a=$("from").value,b=$("to").value;
+  if(!a||!b||a>b){$("err").textContent="Choose a valid start and end date.";return}
+  const s=new Date(a+"T00:00:00"),e=new Date(b+"T00:00:00");
+  if((e-s)/864e5>366){$("err").textContent="Please choose a range of one year or less.";return}
+  cs=s;ce=e;trends();
+};
+function show(s){$("login").hidden=!!s;$("app").hidden=!s;if(s)refresh()}
 $("go").onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$("em").value,password:$("pw").value});if(error)$("msg").textContent=error.message};
 $("out").onclick=()=>sb.auth.signOut();
 sb.auth.onAuthStateChange((_,s)=>show(s));
-setInterval(()=>{if(!$("app").hidden)load()},60000);
+setInterval(()=>{if(!$("app").hidden&&mode==="today")loadToday()},60000);
 </script></body></html>
